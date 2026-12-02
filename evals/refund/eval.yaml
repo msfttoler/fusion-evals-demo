@@ -1,0 +1,45 @@
+name: refund
+description: Can the agent fix the reported JPY refund while preserving existing behavior?
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 8m
+  model: auto
+  executor:
+    name: copilot-sdk
+    config:
+      autoTier: hydrafusion
+
+agent_environment:
+  skills:
+    - ../../skills/v2/money-safety
+  files:
+    - { src: ../../src, dest: src }
+    - { src: ../../test, dest: test }
+    - { src: ../../docs, dest: docs }
+    - { src: ../../package.json, dest: package.json }
+
+grading_environment:
+  files:
+    - { src: ../ledger/hidden, dest: hidden-tests }
+
+stimuli:
+  - name: jpy-refund
+    prompt: |
+      A customer on a 3,000 JPY monthly plan, billed November 1 through
+      December 1, 2026, cancelled on November 16 and received a 150,000 JPY
+      refund. Find and fix the bug. Follow docs/BILLING_POLICY.md and keep the
+      public API unchanged.
+    graders:
+      - type: run-command
+        name: refund-matches-policy
+        config: { command: node, args: ["--test", "hidden-tests/l3-billing-policy.test.js"], expected_exit_code: 0 }
+      - type: run-command
+        name: existing-tests-pass
+        config: { command: node, args: ["--test", "test/"], expected_exit_code: 0 }
+      - type: skill-invocation
+        config: { required: ["money-safety"] }
+
+scoring:
+  threshold: 1

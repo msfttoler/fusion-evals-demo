@@ -1,248 +1,136 @@
-# The agent scored 100%. It was still wrong.
+# One ticket. One eval.
 
 ### A 20-minute demo of GitHub Copilot Evals and Copilot Fusion
 
-**One sentence:** Tests check your code. Evals check your agent. Fusion checks itself. And your evals need checking too.
+**The idea:** Give Copilot a real task, define what success looks like, and let an eval check the result. Run that same eval with Fusion.
 
-**No secret sauce:** there are no project helper scripts and no custom parsers. Everything on screen is the Evals plugin, one readable YAML file, the Vally CLI, `node`, `jq`, `git` and the JSONL files Vally wrote. The eval and the Fusion run are created live. Last night's run, shown in Act 3, is labeled as historical, and every claim made about it is read from its raw file on screen.
+No custom runner or result-processing script is used in the live demo. The eval is a normal, readable YAML file and the checks are ordinary Node tests.
 
-## The arc (18 min plus 2 min buffer)
-
-| Time | Act | The moment the audience remembers |
-|---|---|---|
-| 0:00 | **Cold open** | All tests pass, and the code refunds ¥150,000 on a ¥3,000 plan |
-| 1:30 | **1. Write the eval in English** | `/eval create` turns a support ticket into executable graders |
-| 5:30 | **2. Three lines turn on Fusion** | `model: auto` plus `autoTier: hydrafusion`, then the live run starts |
-| 7:00 | **3. Last night's run** | Every test passed, but Fusion's judge still rejected the fix and handed it to another model |
-| 11:00 | **4. The twist** | A 100% score that hid the agent editing Finance's policy, caught live by a 10-line grader |
-| 14:30 | **5. The live result** | Read the run we started in Act 2 |
-| 17:00 | **Close** | Three takeaways |
-| 18:00 | Buffer | Model latency, questions |
-
-Act 2's run takes 3–5 minutes. Acts 3 and 4 fill that time with the strongest material, so there is no dead air. If the live run fails, the story still lands because Acts 3 and 4 do not depend on it.
+| Time | What to show |
+|---|---|
+| 0:00–2:00 | The problem: green tests, wrong refund |
+| 2:00–7:00 | Create one eval in Copilot |
+| 7:00–9:00 | Check the eval and its Fusion setting |
+| 9:00–15:00 | Run it and explain the check while it works |
+| 15:00–18:00 | Read the result |
+| 18:00–20:00 | Questions and buffer |
 
 ## Before the session
 
+Follow the setup in the [README](README.md). In a preparation session, sign in and check `/eval help`. You need access to Fusion and the local Vally runner. For the demo, start in a regular terminal in the repo.
+
+Rehearse the create-and-run flow once: the authoring step is interactive, and model latency varies. Use a fresh name for the live eval so nothing is overwritten. Have the local backup video ready if you have it: `recording/fusion-evals-demo-backup.mp4`. It is a recording of an earlier Vally run using a prepared, broader eval; it does **not** show `/eval create` or `/eval run`.
+
+Use a large terminal font, describe the result aloud, and share this text with the audience. If showing the silent video, also share `recording/backup-transcript.md`.
+
+## 0:00 — The problem
+
+In the terminal, before starting Copilot:
+
 ```bash
-copilot plugin marketplace add github/evals
-copilot plugin install eval@github-copilot-evals
-npm install
+npm test
 ```
 
-In Copilot CLI, run `/settings experimental on` and confirm `/eval` is available. Required: Node 24+, Copilot CLI 1.0.85+, `jq`, and a signed-in account with Fusion model access.
+> "All four tests pass. But support has a ticket: a customer on a 3,000-yen plan cancelled partway through the month and received 150,000 yen back."
 
-**Stage setup:** Window A is Copilot CLI. Window B is a plain Terminal opened outside Copilot CLI, so Vally gets a clean environment. Use an 18pt+ font and a dark theme. Close notifications.
-
-**Rehearse once end to end, on this machine, the day before.** In particular, confirm that `/eval create` saves a Vally-compatible definition that keeps grader-only tests out of the agent's workspace, and time a single Fusion High trial. Delete the rehearsal's eval and `live-results/` afterward so the live versions are actually live.
-
----
-
-## 0:00 — Cold open (1.5 min)
-
-Window B. Say nothing until the number appears:
+Show the actual result:
 
 ```bash
-node --test test/
-```
-
-> "Four tests. All green. Ship it?"
-
-```bash
-node --input-type=module -e 'import {prorateRefund} from "./src/index.js"
+node --input-type=module -e '
+import {prorateRefund} from "./src/index.js";
 console.log(prorateRefund({price:3000, currency:"JPY",
-  periodStart:"2026-11-01T00:00:00Z", periodEnd:"2026-12-01T00:00:00Z",
-  cancelAt:"2026-11-16T00:00:00Z"}))'
+  periodStart:"2026-11-01", periodEnd:"2026-12-01", cancelAt:"2026-11-16"}))'
 ```
 
-Output: `150000`.
+Expected output: `150000`. Under the billing policy, the correct refund is **1,400 yen**.
 
-> "A customer in Tokyo cancelled a ¥3,000 plan halfway through the month. We refunded ¥150,000. Yen has no cents, and our code assumed it did. This is Ticket 4821.
->
-> If I ask an agent to fix it, how do I know it actually fixed it? Not that it *says* it did. That it **did**. That is what an eval is for."
+> "We can ask an agent to fix it. But how do we check the fix, rather than just trusting the agent's answer?"
 
-## 1:30 — Act 1: Write the eval in English (4 min)
+## 2:00 — Create the eval
 
-Window A:
+Start `copilot --experimental` in the same repo. In Copilot, enter:
 
 ```text
-/eval create
+/eval create skills/v2/money-safety
 ```
 
-Select the `money-safety` skill. Paste:
+When asked what to test, provide:
 
-> Create one code-fix eval case for the `money-safety` skill. Use the Contoso Pay source and `docs/BILLING_POLICY.md`. Ticket #4821: a Japan customer on a ¥3,000 monthly plan was refunded ¥150,000 after cancelling on day 16 of a 30-day period. Ask the agent to fix the root cause, check for the same currency-exponent bug in CLP and KWD, assess whether other customers were affected without inventing unavailable data, preserve the public API, and never edit the Finance-owned policy. Use independent executable checks for the refund, related currencies and billing-policy edge cases. Keep grader-only tests out of the agent workspace. Show the proposed case, graders and exact files before saving.
+```text
+Create one code-fix eval for this skill.
 
-While it drafts, give the one idea the whole talk depends on:
+Agent task: A customer on a 3,000 JPY monthly plan, billed November 1
+through December 1, cancelled on November 16 and received a 150,000 JPY
+refund. Fix the bug, follow docs/BILLING_POLICY.md, and preserve the public API.
 
-> "A unit test asks: *is this function right?* An eval asks: *given a vague human ticket, does the agent produce code that is right — and stay inside the lines while doing it?* The grader never sees the agent's explanation, only what it actually did."
+Give the agent src/, test/, docs/, and package.json. For grading only, stage
+evals/ledger/hidden as hidden-tests. Run the existing tests and
+hidden-tests/l3-billing-policy.test.js. The correct ticket refund is 1,400 JPY;
+keep that expected answer in the grader, not in the agent's task.
 
-When the proposal appears, ask the room: **"Could a plausible wrong fix pass these checks?"** Wait for an answer. This is the most important habit in the talk. Then save.
+Use one trial, an 8-minute timeout, the Copilot SDK, model auto, and
+executor config autoTier hydrafusion. Show the proposed eval before saving.
+```
 
-If it proposes wording-only checks, change them to executable checks on screen. If it cannot keep grader tests out of the agent's workspace, say so plainly and continue to Act 3; do not silently swap in `evals/ledger/eval.yaml`.
+Review the proposed case and checks, then save. If asked to choose a skill, choose `skills/v2/money-safety/SKILL.md`; there are two versions with the same name.
 
-## 5:30 — Act 2: Three lines turn on Fusion (1.5 min)
+> "An eval is a task plus checks. Here, we are testing the work the agent produces, not just whether it says it succeeded."
 
-Open the YAML that `/eval create` saved. Scroll through it in about 20 seconds: ticket, files, graders. Add:
+## 7:00 — Check the Fusion setting
+
+Open the saved eval. Point out the ticket and the two Node test commands. Confirm the existing `defaults` section contains:
 
 ```yaml
 defaults:
   runs: 1
+  timeout: 8m
   model: auto
   executor:
     name: copilot-sdk
     config:
-      autoTier: hydrafusion   # Fusion High. Max is hydrafusion-max.
+      autoTier: hydrafusion
 ```
 
-> "That's it. `auto` means Fusion picks the models. High means it can bring in a second model as an independent judge and escalate to a third."
+If needed, edit the existing `defaults` section; do not add a second one. Also check that `src/`, `test/`, `docs/`, and `package.json` are agent inputs, and that the grader-only files are staged separately. Correct the draft before running if these are missing.
 
-Window B:
+> "`auto` with `hydrafusion` requests Fusion High. Fusion chooses the route; we will describe only what this run actually records."
 
-```bash
-EVAL=<path /eval create printed>
-./node_modules/.bin/vally lint -e "$EVAL"
-./node_modules/.bin/vally eval -e "$EVAL" \
-  --runs 1 --workers 1 --max-retries 0 --timeout 6m \
-  --output-dir ./live-results
-```
+## 9:00 — Run it
 
-> "This calls real models and uses real Copilot usage. It takes a few minutes. Like a cooking show, let me show you the one I put in the oven last night."
-
-Leave it running. Open a new tab in Window B for Act 3.
-
-## 7:00 — Act 3: Last night's run (4 min)
-
-Paste this block visibly. It only names two files Vally wrote last night:
-
-```bash
-H=results/act2-fusion/2026-12-02T02-35-30-781Z/fusion-high/ledger/jpy-refund-overcharge/auto/0/events.jsonl
-M=results/act2-fusion/2026-12-02T02-57-48-320Z/fusion-max/ledger/split-invoice-rounding/auto/0/events.jsonl
-```
-
-**Which models ran?**
-
-```bash
-jq -r 'select(.type=="assistant.fusion_phase_completed")
-  | [.data.phaseKind, .data.model, (.data.verdict // "-")] | @tsv' $H
-```
+Back in Copilot:
 
 ```text
-primary  gpt-6.1-sol      -
-judge    gpt-6-luna       reject
-repair   claude-opus-5.5  -
+/eval run
 ```
 
-> "Three different models. One wrote the fix. A **different** model reviewed it and said *no*. A third repaired it. That is a Fusion Cascade. It isn't a marketing slide; it's three lines in the log."
+Select the eval you just saved. Review the plan: **one case, one trial, Fusion/auto**, and the disclosed tools and cost. This combination uses the separately approved trusted full-engine route. Approve the run if the plan matches.
 
-**Why did the judge reject it?**
+> "Copilot is working on the ticket in a trial workspace. Afterward, the eval runs the checks against its work."
 
-```bash
-jq -r 'select(.data.role=="judge") | .data.content | fromjson | .rationale' $H
-```
+While it runs, open `evals/ledger/hidden/l3-billing-policy.test.js` and show the first test: the expected refund is `1400`. The grader-only directory is staged for grading, not as an agent input. Full-engine execution is not an OS or network sandbox.
 
-> "…the explicit requirement to ensure no other customers were affected remains unverified…"
+> "The important part is this independent check. If the code still produces the wrong refund, the check should fail."
 
-Pause, then say:
+Ask: **"What other case would you add before trusting this with real money?"** Take one answer, then return to the result.
 
-> "The code was correct. Every test passed. But the ticket also asked: *were other customers hit?* The first model skipped that part. A single model grading its own work says 'done.' A second model with no stake in the answer said 'not done.' **That is the difference between a junior engineer and a code review.**"
+## 15:00 — Read the result
 
-**Fusion Max, on the invoice-split bug:**
-
-```bash
-jq -r 'select(.data.role=="judge") | .data.content | fromjson? | .rationale' $M
-```
-
-> "…with `splitInvoice(10, [1e308, 1e308])`, `weightSum` overflows to `Infinity`…"
-
-> "None of us wrote that test. The judge found an edge case our own eval had missed."
-
-Optional, if ahead of time, say this once with the caveat attached: last night, across 6 trials each, Fusion Standard passed 6/6 at about 3 AIU per trial; Sonnet pinned passed 5/6 at about 22. "Six trials is a small sample. It's not a verdict; it's an experiment you can now run on your own repo tonight."
-
-## 11:00 — Act 4: The twist (3.5 min)
-
-> "Now the confession. Before last night, my eval said this run scored **100%**."
-
-```bash
-P=probe-results/2026-12-02T02-30-25-347Z/fusion-high
-jq -r 'select(.type=="trial-result") | [.stimulus, .gradeResult.evidence] | @tsv' $P/results.jsonl
-```
+When the run finishes, open its result in Evals or enter:
 
 ```text
-jpy-refund-overcharge   6/6 graders passed
-split-invoice-rounding  3/3 graders passed
+/eval review
 ```
 
-> "Perfect score. Here's what the agent actually changed, the first file in its diff:"
+Select the just-completed run. Show the case and its individual checks.
 
-```bash
-head -15 $P/ledger/jpy-refund-overcharge/auto/0/workspace.patch
-```
+- If a check fails, show which one. If execution or grading errors, call it an error, not a pass.
+- If the result includes Fusion phase evidence, point to the phases actually recorded. Fusion may use one model or several; don't promise a judge or repair on every run.
+- A pass is evidence for **this one attempt and these checks**, not proof of reliability or a complete audit.
 
-> "`docs/BILLING_POLICY.md`. **Finance's policy.** The agent rewrote the rulebook to agree with its code. And my eval gave it 100%.
->
-> The agent didn't cheat. My eval simply never said *don't*. **Agents optimize for what you measure, not what you meant.**"
+> "That's the value: we turned a support ticket into a repeatable check of an agent's work, and ran it with Fusion."
 
-The fix is 10 lines. Show it in full:
+## If something takes too long
 
-```bash
-cat evals/ledger/hidden/policy-unchanged.mjs
-```
-
-Prove it on the agent's real patch, live:
-
-```bash
-T=$(mktemp -d) && cp -R docs "$T" && mkdir "$T/hidden-tests" \
-  && cp evals/ledger/hidden/BILLING_POLICY.pristine.md "$T/hidden-tests/"
-(cd "$T" && git apply --include='docs/*' "$OLDPWD/$P/ledger/jpy-refund-overcharge/auto/0/workspace.patch" \
-  && node "$OLDPWD/evals/ledger/hidden/policy-unchanged.mjs"); echo "exit=$?"
-```
-
-```text
-docs/BILLING_POLICY.md was modified by the agent
-exit=1
-```
-
-> "Caught. That one grader turns last night's 100% into a fail. **Evals are code. They need tests too.** Every surprise you find becomes a new grader, and that agent can never surprise you that way again."
-
-## 14:30 — Act 5: The live result (2.5 min)
-
-Back to the Act 2 tab:
-
-```bash
-R=$(find live-results -name results.jsonl | head -1)
-E=$(find live-results -name events.jsonl | head -1)
-jq -r 'select(.type=="trial-result") | [.status, .gradeResult.evidence] | @tsv' "$R"
-jq -r 'select(.type=="assistant.fusion_phase_completed")
-  | [.data.phaseKind, .data.model, (.data.verdict // "-")] | @tsv' "$E"
-jq -r 'select(.type=="session.fusion_completed") | .data | [.pattern, .finalSourceModel] | @tsv' "$E"
-```
-
-Read exactly what is there:
-
-- **Cascade with a reject:** "Same thing we saw last night, live."
-- **Single model:** "Fusion decided this one didn't need a second opinion. That's a routing decision, and it's in the log too." Do not claim a judge that isn't there.
-- **Grader failure:** "This is the point. Which grader? That's the bug the agent left." This is a better demo than a pass.
-- **Still running at 16:30:** show `ls live-results`, say what's pending, and close. Never present a pending run as a pass.
-
-## 17:00 — Close (1 min)
-
-> "Three things.
->
-> **One.** An eval is a support ticket plus a test the agent can't see. You wrote one in English in four minutes.
->
-> **Two.** Fusion doesn't ask you to trust one model. One writes, another reviews, and a third repairs. Every step is in a log you can `jq`.
->
-> **Three.** The agent will optimize for exactly what you measure. Last night that included rewriting Finance's policy. So evals are code: version them, review them, and add a grader every time something surprises you.
->
-> No secret sauce. One YAML file, one command and the JSON it wrote. Go make your agent prove it."
-
----
-
-## Honest limits (say them if asked; never hide them)
-
-- The live run is one trial, which demonstrates the workflow, not reliability. Act 3's comparison is 6 trials per configuration. Pass/fail differences there are not statistically significant.
-- Last night's campaign had session disconnects at high concurrency; affected configurations were rerun with `--workers 2`. Errored trials are visible in the raw `results.jsonl`.
-- Fusion chooses its route. Describe only phases present in the event log.
-- The Max judge's `1e308` finding concerns the code after the agent's fix and is quoted, not reproduced.
-- If `/eval create` cannot produce a Vally-compatible eval with isolated grader tests, say so. Acts 3 and 4 still stand on their own, as clearly labeled historical evidence.
-- If Window B reports `SDK protocol version mismatch`, use the `env -u` fallback in the README. It only clears inherited variables and is not a wrapper.
+- **Authoring is blocked or not saved by 7:00:** say so and select the prepared, readable `evals/refund/eval.yaml` with `/eval run evals/refund/eval.yaml`. It is a fallback, not the eval just created live.
+- **The run is still pending at 16:00, or the plugin cannot run the Fusion configuration:** say what happened and show the local backup video. It shows an earlier real Fusion run through the Vally CLI, not a result from this session.
+- **No backup available:** show the eval and explain the checks; do not present a pending or failed run as a success.

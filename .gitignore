@@ -1,4 +1,6 @@
 node_modules/
 live-results/
+vally-results/
+.copilot/evals/results/
 .DS_Store
 recording/
