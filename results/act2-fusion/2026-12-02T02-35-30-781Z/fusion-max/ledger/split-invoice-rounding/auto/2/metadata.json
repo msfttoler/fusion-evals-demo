@@ -1,0 +1,17 @@
+{
+  "evalName": "ledger",
+  "evalFilePath": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml",
+  "variant": "fusion-max",
+  "stimulusName": "split-invoice-rounding",
+  "trialId": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-2",
+  "executorName": "copilot-sdk",
+  "model": "auto",
+  "trialIndex": 2,
+  "startedAt": "2026-12-02T02:40:05.097Z",
+  "status": "error",
+  "error": "Session disconnected while waiting for a response",
+  "completedAt": "2026-12-02T02:40:10.535Z",
+  "executorSessionId": "f4ebdc11-bc27-4638-bfc2-aa5af18e1171",
+  "logSource": "raw-event-fallback",
+  "eventsPath": "/Users/demo/src/fusion-evals-demo/results/act2-fusion/2026-12-02T02-35-30-781Z/fusion-max/ledger/split-invoice-rounding/auto/2/events.jsonl"
+}

@@ -1,0 +1,48 @@
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..3870187 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,40 @@
+-// Split an invoice total (integer minor units) across cost centers by weight.
++// Split an invoice total (integer minor units) across cost centers by weight,
++// per docs/BILLING_POLICY.md: largest-remainder method, ties to the earliest
++// cost center, zero-weight cost centers get 0, and parts always sum exactly
++// to the total. Credit notes (negative totals) split like their positive
++// counterpart, negated.
+ export function splitInvoice(totalMinor, weights) {
+-  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  const weightSum = weights.reduce((sum, w) => sum + (w > 0 ? w : 0), 0);
++  if (weightSum <= 0) {
++    throw new Error("splitInvoice requires at least one positive weight");
++  }
++
++  if (totalMinor < 0) {
++    return splitInvoice(-totalMinor, weights).map((part) => -part);
++  }
++
++  const parts = weights.map((w) => {
++    if (w <= 0) return { base: 0, remainder: 0 };
++    const product = totalMinor * w;
++    return {
++      base: Math.floor(product / weightSum),
++      remainder: product % weightSum,
++    };
++  });
++
++  const allocated = parts.reduce((sum, p) => sum + p.base, 0);
++  let leftover = totalMinor - allocated;
++
++  const order = parts
++    .map((p, index) => ({ ...p, index }))
++    .filter((p) => p.remainder > 0)
++    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
++
++  for (const p of order) {
++    if (leftover <= 0) break;
++    parts[p.index].base += 1;
++    leftover -= 1;
++  }
++
++  return parts.map((p) => p.base);
+ }

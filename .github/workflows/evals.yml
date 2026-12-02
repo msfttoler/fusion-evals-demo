@@ -1,0 +1,49 @@
+name: copilot-evals
+
+# Gate changes to the money-safety skill and the eval spec on measured agent
+# behaviour, not vibes. A PR fails if the agent stops passing the hidden graders.
+on:
+  pull_request:
+    paths:
+      - "skills/**"
+      - "evals/**"
+      - "src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      # Fast, free, deterministic: spec is valid and the graders can tell a
+      # golden fix from the untouched buggy code.
+      - name: Lint eval spec
+        run: npx vally lint -e evals/ledger/eval.yaml
+      - name: Oracle (graders discriminate)
+        run: npx vally oracle -e evals/ledger/eval.yaml
+
+      # Real agent run. Needs a Copilot token with access to the model under test
+      # (or configure a BYOK provider in the copilot-sdk executor).
+      - name: Live eval (skill v2, pinned model)
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_EVALS_TOKEN }}
+        run: npx vally eval -e evals/ledger/eval.yaml --runs 1 --require-pass --junit --output-dir ci-results
+
+      - name: Publish results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: ci-results/

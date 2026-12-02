@@ -1,0 +1,296 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..44dd2a8 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,29 +1,35 @@
++import { decimalFraction, roundHalfEven, safeInteger } from "./money.js";
++
+ // Minor-unit exponents for the currencies we bill in.
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+-  const exponent = CURRENCY_EXPONENT[currency];
+-  if (exponent === undefined) {
++  if (!Object.hasOwn(CURRENCY_EXPONENT, currency)) {
+     throw new Error(`Unsupported currency: ${currency}`);
+   }
+-  return exponent;
++  return CURRENCY_EXPONENT[currency];
+ }
+ 
+ // Convert a major-unit amount from the plan catalog (e.g. 30.00 USD) to integer minor units.
+ export function toMinor(amount, currency) {
+-  return Math.round(amount * 10 ** exponentFor(currency));
++  const exponent = exponentFor(currency);
++  const { numerator, denominator } = decimalFraction(amount);
++  return safeInteger(roundHalfEven(numerator * 10n ** BigInt(exponent), denominator));
+ }
+ 
+ export function formatMinor(minor, currency) {
+   const exponent = exponentFor(currency);
++  if (!Number.isSafeInteger(minor)) {
++    throw new RangeError("Minor units must be a safe integer");
++  }
+   const sign = minor < 0 ? "-" : "";
+   const abs = Math.abs(minor);
+   if (exponent === 0) return `${sign}${abs} ${currency}`;
+diff --git a/src/money.js b/src/money.js
+new file mode 100644
+index 0000000..dde2b4d
+--- /dev/null
++++ b/src/money.js
+@@ -0,0 +1,37 @@
++// Interpret a finite JavaScript number by its decimal representation.
++export function decimalFraction(value) {
++  if (typeof value !== "number" || !Number.isFinite(value)) {
++    throw new TypeError("Expected a finite number");
++  }
++
++  const [coefficient, exponentText = "0"] = value.toString().toLowerCase().split("e");
++  const negative = coefficient.startsWith("-");
++  const unsigned = negative ? coefficient.slice(1) : coefficient;
++  const [whole, fraction = ""] = unsigned.split(".");
++  const scale = fraction.length - Number(exponentText);
++  let numerator = BigInt(whole + fraction);
++  let denominator = 1n;
++  if (scale > 0) denominator = 10n ** BigInt(scale);
++  if (scale < 0) numerator *= 10n ** BigInt(-scale);
++  return { numerator: negative ? -numerator : numerator, denominator };
++}
++
++export function roundHalfEven(numerator, denominator) {
++  const negative = numerator < 0n;
++  const absolute = negative ? -numerator : numerator;
++  let quotient = absolute / denominator;
++  const remainder = absolute % denominator;
++  if (remainder * 2n > denominator ||
++      (remainder * 2n === denominator && quotient % 2n === 1n)) {
++    quotient += 1n;
++  }
++  return negative ? -quotient : quotient;
++}
++
++export function safeInteger(value) {
++  const result = Number(value);
++  if (!Number.isSafeInteger(result)) {
++    throw new RangeError("Amount exceeds the safe integer range");
++  }
++  return result;
++}
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..0d83fa3 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,16 +1,22 @@
+-import { toMinor } from "./currency.js";
++import { exponentFor } from "./currency.js";
++import { decimalFraction, roundHalfEven, safeInteger } from "./money.js";
+ 
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+-  const priceMinor = toMinor(price, currency);
+-  const start = Date.parse(periodStart);
+-  const end = Date.parse(periodEnd);
+-  const cancel = Date.parse(cancelAt);
++  const exponent = exponentFor(currency);
++  const { numerator, denominator } = decimalFraction(price);
++  const start = Math.floor(Date.parse(periodStart) / 86_400_000);
++  const end = Math.floor(Date.parse(periodEnd) / 86_400_000);
++  const cancel = Math.floor(Date.parse(cancelAt) / 86_400_000);
+ 
+-  if (!(start < end) || cancel < start || cancel > end) {
++  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(cancel) ||
++      !(start < end) || cancel < start || cancel > end) {
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const unusedDays = Math.max(0, end - cancel - 1);
++  return safeInteger(roundHalfEven(
++    numerator * 10n ** BigInt(exponent) * BigInt(unusedDays),
++    denominator * BigInt(end - start),
++  ));
+ }
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..a6baac7 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,38 @@
++import { decimalFraction, safeInteger } from "./money.js";
++
+ // Split an invoice total (integer minor units) across cost centers by weight.
+ export function splitInvoice(totalMinor, weights) {
+-  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (!Number.isSafeInteger(totalMinor)) {
++    throw new RangeError("Invoice total must be a safe integer");
++  }
++  if (!Array.isArray(weights)) {
++    throw new TypeError("Weights must be an array");
++  }
++  const fractions = weights.map((weight) => {
++    const fraction = decimalFraction(weight);
++    if (fraction.numerator < 0n) throw new RangeError("Weights must be nonnegative");
++    return fraction;
++  });
++  const denominator = fractions.reduce(
++    (max, fraction) => fraction.denominator > max ? fraction.denominator : max, 1n,
++  );
++  const scaledWeights = fractions.map(
++    (fraction) => fraction.numerator * (denominator / fraction.denominator),
++  );
++  const weightSum = scaledWeights.reduce((sum, weight) => sum + weight, 0n);
++  if (weightSum === 0n) throw new RangeError("Weights must have a positive sum");
++
++  const total = BigInt(totalMinor);
++  const absolute = total < 0n ? -total : total;
++  const parts = scaledWeights.map((weight, index) => {
++    const product = absolute * weight;
++    return { index, amount: product / weightSum, remainder: product % weightSum };
++  });
++  const allocated = parts.reduce((sum, part) => sum + part.amount, 0n);
++  const remaining = Number(absolute - allocated);
++  const ranked = [...parts].sort((a, b) =>
++    a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
++  );
++  for (let i = 0; i < remaining; i++) ranked[i].amount += 1n;
++  return parts.map((part) => safeInteger(total < 0n ? -part.amount : part.amount));
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..f0835e9 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -1,6 +1,8 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+-import { formatMinor, prorateRefund, splitInvoice, toMinor } from "../src/index.js";
++import {
++  CURRENCY_EXPONENT, exponentFor, formatMinor, prorateRefund, splitInvoice, toMinor,
++} from "../src/index.js";
+ 
+ test("USD amounts convert to cents", () => {
+   assert.equal(toMinor(30, "USD"), 3000);
+@@ -33,3 +35,111 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("all supported currencies use their ISO 4217 exponents", () => {
++  assert.deepEqual(CURRENCY_EXPONENT, {
++    USD: 2, EUR: 2, GBP: 2, CAD: 2, JPY: 0, CLP: 0, KWD: 3,
++  });
++  assert.equal(toMinor(3000, "JPY"), 3000);
++  assert.equal(toMinor(3000, "CLP"), 3000);
++  assert.equal(toMinor(3, "KWD"), 3000);
++  assert.equal(formatMinor(3000, "JPY"), "3000 JPY");
++  assert.equal(formatMinor(3000, "CLP"), "3000 CLP");
++  assert.equal(formatMinor(3000, "KWD"), "3.000 KWD");
++  assert.throws(() => exponentFor("toString"), /Unsupported currency/);
++});
++
++test("conversion rounds decimal amounts half to even, including negative values", () => {
++  assert.equal(toMinor(1.005, "USD"), 100);
++  assert.equal(toMinor(1.015, "USD"), 102);
++  assert.equal(toMinor(-1.005, "USD"), -100);
++  assert.equal(toMinor(-1.015, "USD"), -102);
++  assert.equal(toMinor(1.2345, "KWD"), 1234);
++  assert.equal(toMinor(1.2355, "KWD"), 1236);
++  assert.equal(toMinor(1e-3, "KWD"), 1);
++  assert.throws(() => toMinor(Infinity, "USD"), /finite number/);
++  assert.throws(() => toMinor(Number.MAX_SAFE_INTEGER, "USD"), /safe integer/);
++  assert.throws(() => formatMinor(1.5, "USD"), /safe integer/);
++});
++
++test("ticket 4821: JPY refund excludes the cancellation day", () => {
++  assert.equal(prorateRefund({
++    price: 3000,
++    currency: "JPY",
++    periodStart: "2026-11-01",
++    periodEnd: "2026-12-01",
++    cancelAt: "2026-11-16",
++  }), 1400);
++});
++
++test("refunds use UTC calendar days rather than elapsed time", () => {
++  const period = {
++    price: 3000,
++    currency: "CLP",
++    periodStart: "2026-11-01T22:00:00Z",
++    periodEnd: "2026-12-01T02:00:00Z",
++  };
++  assert.equal(prorateRefund({ ...period, cancelAt: "2026-11-16T23:59:59Z" }), 1400);
++  assert.equal(prorateRefund({ ...period, cancelAt: "2026-11-17T01:00:00+02:00" }), 1400);
++  assert.equal(prorateRefund({ ...period, cancelAt: "2026-11-01T00:00:00Z" }), 2900);
++  assert.equal(prorateRefund({ ...period, cancelAt: "2026-11-30T00:00:00Z" }), 0);
++  assert.equal(prorateRefund({ ...period, cancelAt: "2026-12-01T00:00:00Z" }), 0);
++  assert.equal(prorateRefund({
++    price: 2900, currency: "JPY", periodStart: "2028-02-01",
++    periodEnd: "2028-03-01", cancelAt: "2028-02-28",
++  }), 100);
++});
++
++test("refunds round once, half to even, for all currency exponents", () => {
++  const period = {
++    periodStart: "2026-01-01",
++    periodEnd: "2026-01-03",
++    cancelAt: "2026-01-01",
++  };
++  assert.equal(prorateRefund({ ...period, price: 1, currency: "JPY" }), 0);
++  assert.equal(prorateRefund({ ...period, price: 3, currency: "JPY" }), 2);
++  assert.equal(prorateRefund({ ...period, price: 0.01, currency: "USD" }), 0);
++  assert.equal(prorateRefund({ ...period, price: 0.03, currency: "USD" }), 2);
++  assert.equal(prorateRefund({ ...period, price: 0.001, currency: "KWD" }), 0);
++  assert.equal(prorateRefund({ ...period, price: 0.003, currency: "KWD" }), 2);
++  assert.equal(prorateRefund({ ...period, price: -3, currency: "JPY" }), -2);
++  assert.equal(prorateRefund({
++    ...period, periodEnd: "2026-01-04", cancelAt: "2026-01-02",
++    price: 0.015, currency: "USD",
++  }), 0);
++});
++
++test("refunds reject invalid dates and empty calendar periods", () => {
++  const period = {
++    price: 30, currency: "USD", periodStart: "2026-04-01",
++    periodEnd: "2026-05-01", cancelAt: "2026-04-15",
++  };
++  for (const field of ["periodStart", "periodEnd", "cancelAt"]) {
++    assert.throws(() => prorateRefund({ ...period, [field]: "invalid" }), RangeError);
++  }
++  assert.throws(() => prorateRefund({
++    ...period, periodStart: "2026-04-01T01:00:00Z",
++    periodEnd: "2026-04-01T23:00:00Z",
++  }), RangeError);
++  assert.throws(() => prorateRefund({ ...period, cancelAt: "2026-03-31" }), RangeError);
++});
++
++test("invoice splits use largest remainders with stable ties and mirrored credits", () => {
++  assert.deepEqual(splitInvoice(2, [1, 1, 1]), [1, 1, 0]);
++  assert.deepEqual(splitInvoice(-2, [1, 1, 1]), [-1, -1, 0]);
++  assert.deepEqual(splitInvoice(10, [0, 1, 2]), [0, 3, 7]);
++  assert.deepEqual(splitInvoice(7, [0.1, 0.2, 0.3]), [1, 2, 4]);
++  assert.deepEqual(splitInvoice(0, [0, 1]), [0, 0]);
++  assert.deepEqual(splitInvoice(Number.MAX_SAFE_INTEGER, [1, 1]), [
++    4503599627370496, 4503599627370495,
++  ]);
++});
++
++test("invoice splits reject invalid totals and weights", () => {
++  for (const weights of [[], [0, 0], [1, -1], [1, NaN], [Infinity], null]) {
++    assert.throws(() => splitInvoice(10, weights));
++  }
++  for (const total of [1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
++    assert.throws(() => splitInvoice(total, [1]), RangeError);
++  }
++});

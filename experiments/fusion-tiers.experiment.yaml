@@ -1,0 +1,43 @@
+# ACT 2 — Evals on Copilot Fusion.
+#
+#   vally experiment run experiments/fusion-tiers.experiment.yaml --compare
+#
+# Question: for OUR codebase and OUR skill, which Fusion effort level is worth it?
+# A pinned frontier model is the control. Fusion variants use model: auto and the
+# copilot-sdk executor's autoTier. Everything else (tasks, hidden tests, skill,
+# judge) is held constant, so differences in pass rate, tokens and time are
+# attributable to routing/orchestration alone.
+
+name: fusion-effort-levels
+evals:
+  - ../evals/ledger/eval.yaml
+
+vary: [/defaults/model, /defaults/executor]
+
+baseline: pinned-sonnet
+variants:
+  pinned-sonnet:
+    overrides:
+      model: claude-sonnet-5
+      executor: copilot-sdk
+  fusion-standard:
+    overrides:
+      model: auto
+      executor: copilot-sdk
+  fusion-high:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion
+  fusion-max:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion-max
+
+overrides:
+  runs: 3

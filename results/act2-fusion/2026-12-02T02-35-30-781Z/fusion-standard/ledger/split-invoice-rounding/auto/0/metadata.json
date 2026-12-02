@@ -1,0 +1,17 @@
+{
+  "evalName": "ledger",
+  "evalFilePath": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml",
+  "variant": "fusion-standard",
+  "stimulusName": "split-invoice-rounding",
+  "trialId": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml::fusion-standard::auto::split-invoice-rounding::trial-0",
+  "executorName": "copilot-sdk",
+  "model": "auto",
+  "trialIndex": 0,
+  "startedAt": "2026-12-02T02:40:10.547Z",
+  "status": "success",
+  "trajectoryId": "802786c3-b068-4698-98b8-f89f37aecb42",
+  "executorSessionId": "0306b485-39e2-4f4b-bda8-11189a8f67aa",
+  "completedAt": "2026-12-02T02:41:10.034Z",
+  "logSource": "native",
+  "eventsPath": "/Users/demo/src/fusion-evals-demo/results/act2-fusion/2026-12-02T02-35-30-781Z/fusion-standard/ledger/split-invoice-rounding/auto/0/events.jsonl"
+}

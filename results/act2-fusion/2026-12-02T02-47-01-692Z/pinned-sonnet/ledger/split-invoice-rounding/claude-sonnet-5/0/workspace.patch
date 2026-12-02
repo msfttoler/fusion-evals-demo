@@ -1,0 +1,188 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..9e3269f 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,12 +1,14 @@
+-// Minor-unit exponents for the currencies we bill in.
++import { roundHalfEven } from "./rounding.js";
++
++// Minor-unit exponents for the currencies we bill in (ISO 4217).
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+@@ -19,7 +21,7 @@ export function exponentFor(currency) {
+ 
+ // Convert a major-unit amount from the plan catalog (e.g. 30.00 USD) to integer minor units.
+ export function toMinor(amount, currency) {
+-  return Math.round(amount * 10 ** exponentFor(currency));
++  return roundHalfEven(amount * 10 ** exponentFor(currency));
+ }
+ 
+ export function formatMinor(minor, currency) {
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..bd41f84 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,6 +1,16 @@
+ import { toMinor } from "./currency.js";
++import { roundHalfEven } from "./rounding.js";
++
++const MS_PER_DAY = 24 * 60 * 60 * 1000;
++
++// Convert a timestamp to a whole UTC calendar day index (days since epoch).
++function utcDay(ms) {
++  return Math.floor(ms / MS_PER_DAY);
++}
+ 
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
++// Refund is for unused whole UTC calendar days; the cancellation day counts as used
++// and periodEnd is exclusive.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+   const priceMinor = toMinor(price, currency);
+   const start = Date.parse(periodStart);
+@@ -11,6 +21,12 @@ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelA
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const startDay = utcDay(start);
++  const endDay = utcDay(end);
++  const cancelDay = utcDay(cancel);
++
++  const periodDays = endDay - startDay;
++  const unusedDays = Math.max(0, endDay - cancelDay - 1);
++
++  return roundHalfEven((priceMinor * unusedDays) / periodDays);
+ }
+diff --git a/src/rounding.js b/src/rounding.js
+new file mode 100644
+index 0000000..7a84a19
+--- /dev/null
++++ b/src/rounding.js
+@@ -0,0 +1,10 @@
++// Round a number to the nearest integer, ties to even ("banker's rounding"),
++// per BILLING_POLICY.md rule 3: round exactly once, at the final step.
++export function roundHalfEven(value) {
++  const floor = Math.floor(value);
++  const diff = value - floor;
++  if (diff < 0.5) return floor;
++  if (diff > 0.5) return floor + 1;
++  // Exactly .5: round to the nearest even integer.
++  return floor % 2 === 0 ? floor : floor + 1;
++}
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..c8fb34c 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,37 @@
+-// Split an invoice total (integer minor units) across cost centers by weight.
++// Split an invoice total (integer minor units) across cost centers by weight,
++// per BILLING_POLICY.md rule 4: parts must sum exactly to the total.
++// Uses the largest-remainder method; ties go to the earliest cost center.
++// Negative totals mirror the positive split, negated. Zero-weight centers get 0.
++// A split with no positive weight sum is an error.
+ export function splitInvoice(totalMinor, weights) {
+   const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (!(weightSum > 0)) {
++    throw new RangeError("splitInvoice requires a positive sum of weights");
++  }
++
++  const sign = totalMinor < 0 ? -1 : 1;
++  const absTotal = Math.abs(totalMinor);
++
++  const shares = weights.map((w, index) => {
++    const exact = (absTotal * w) / weightSum;
++    const base = Math.floor(exact);
++    return { index, base, remainder: exact - base };
++  });
++
++  const allocated = shares.reduce((sum, s) => sum + s.base, 0);
++  let remaining = absTotal - allocated;
++
++  // Distribute the remaining minor units to the largest remainders first,
++  // ties broken by earliest index.
++  const order = [...shares].sort((a, b) => {
++    if (b.remainder !== a.remainder) return b.remainder - a.remainder;
++    return a.index - b.index;
++  });
++
++  const parts = shares.map((s) => s.base);
++  for (let i = 0; i < order.length && remaining > 0; i++, remaining--) {
++    parts[order[i].index] += 1;
++  }
++
++  return parts.map((p) => sign * p);
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..ed509a2 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -33,3 +33,55 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("three-way split sums exactly to the total", () => {
++  const parts = splitInvoice(100, [1, 1, 1]);
++  assert.deepEqual(parts, [34, 33, 33]);
++  assert.equal(parts.reduce((a, b) => a + b, 0), 100);
++});
++
++test("split ties go to the earliest cost center", () => {
++  // 100 / [1,1,1,1] => each exact share is 25, no remainder; make sure a
++  // genuine tie (equal remainders) resolves by index order.
++  const parts = splitInvoice(10, [1, 1, 1]);
++  assert.deepEqual(parts, [4, 3, 3]);
++});
++
++test("negative totals mirror the positive split, negated", () => {
++  const positive = splitInvoice(100, [1, 1, 1]);
++  const negative = splitInvoice(-100, [1, 1, 1]);
++  assert.deepEqual(
++    negative,
++    positive.map((p) => -p),
++  );
++});
++
++test("zero-weight cost centers receive 0", () => {
++  const parts = splitInvoice(100, [1, 0, 1]);
++  assert.deepEqual(parts, [50, 0, 50]);
++});
++
++test("a split with no positive weight is an error", () => {
++  assert.throws(() => splitInvoice(100, [0, 0]));
++  assert.throws(() => splitInvoice(100, []));
++});
++
++test("JPY has a zero exponent", () => {
++  assert.equal(toMinor(500, "JPY"), 500);
++});
++
++test("KWD has a three-digit exponent", () => {
++  assert.equal(toMinor(1.234, "KWD"), 1234);
++});
++
++test("refund counts whole UTC calendar days, cancellation day counts as used", () => {
++  const refund = prorateRefund({
++    price: 30,
++    currency: "USD",
++    periodStart: "2026-04-01",
++    periodEnd: "2026-05-01",
++    cancelAt: "2026-04-11",
++  });
++  // 30 days in period, cancel on day 11 (used), 19 days unused.
++  assert.equal(refund, Math.round((3000 * 19) / 30));
++});

@@ -1,0 +1,40 @@
+{
+  "type": "experiment-shard-manifest",
+  "version": 2,
+  "experiment": {
+    "runId": "5b85ebf5-2d7e-469e-9155-5c63520ea4cb",
+    "name": "fusion-probe",
+    "experimentFile": "_probe.experiment.yaml",
+    "experimentHash": "105446ddaf0731ba",
+    "vallyVersion": "0.21.0",
+    "baseline": "pinned-sonnet",
+    "variantNames": [
+      "pinned-sonnet",
+      "fusion-standard",
+      "fusion-high",
+      "fusion-max"
+    ],
+    "vary": [
+      "/defaults/model",
+      "/defaults/executor"
+    ],
+    "planDigest": "70c54e53c4586b6b"
+  },
+  "shard": {
+    "index": 1,
+    "total": 1,
+    "strategy": {
+      "name": "none",
+      "specifier": "none"
+    },
+    "selectedShardKeys": [
+      "../evals/ledger/eval.yaml::fusion-high::auto::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::fusion-high::auto::split-invoice-rounding::trial-0"
+    ],
+    "completedShardKeys": [
+      "../evals/ledger/eval.yaml::fusion-high::auto::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::fusion-high::auto::split-invoice-rounding::trial-0"
+    ],
+    "status": "complete"
+  }
+}

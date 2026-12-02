@@ -1,0 +1,227 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..93feff5 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,12 +1,14 @@
++import { toScaledBigInt, divRoundHalfEven } from "./rounding.js";
++
+ // Minor-unit exponents for the currencies we bill in.
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+@@ -19,7 +21,10 @@ export function exponentFor(currency) {
+ 
+ // Convert a major-unit amount from the plan catalog (e.g. 30.00 USD) to integer minor units.
+ export function toMinor(amount, currency) {
+-  return Math.round(amount * 10 ** exponentFor(currency));
++  // Exact decimal conversion; sub-minor amounts round half to even.
++  const exponent = BigInt(exponentFor(currency));
++  const { value, scale } = toScaledBigInt(amount);
++  return Number(divRoundHalfEven(value * 10n ** exponent, 10n ** BigInt(scale)));
+ }
+ 
+ export function formatMinor(minor, currency) {
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..37f79f1 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,16 +1,33 @@
+-import { toMinor } from "./currency.js";
++import { toScaledBigInt, divRoundHalfEven } from "./rounding.js";
++import { exponentFor } from "./currency.js";
++
++const MS_PER_DAY = 86_400_000;
++
++function utcDay(iso) {
++  const ms = Date.parse(iso);
++  if (Number.isNaN(ms)) throw new RangeError(`Invalid date: ${iso}`);
++  return Math.floor(ms / MS_PER_DAY);
++}
+ 
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
++// Counts whole UTC calendar days; the cancellation day is used; periodEnd is exclusive.
++// refund = price × unusedDays ÷ periodDays, rounded once, half to even.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+-  const priceMinor = toMinor(price, currency);
+-  const start = Date.parse(periodStart);
+-  const end = Date.parse(periodEnd);
+-  const cancel = Date.parse(cancelAt);
++  const start = utcDay(periodStart);
++  const end = utcDay(periodEnd);
++  const cancel = utcDay(cancelAt);
+ 
+   if (!(start < end) || cancel < start || cancel > end) {
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const periodDays = BigInt(end - start);
++  const unusedDays = BigInt(Math.max(0, end - cancel - 1));
++
++  // Keep price exact (no intermediate rounding to minor units).
++  const exponent = BigInt(exponentFor(currency));
++  const p = toScaledBigInt(price);
++  const numerator = p.value * 10n ** exponent * unusedDays;
++  const denominator = 10n ** BigInt(p.scale) * periodDays;
++  return Number(divRoundHalfEven(numerator, denominator));
+ }
+diff --git a/src/rounding.js b/src/rounding.js
+new file mode 100644
+index 0000000..8270af2
+--- /dev/null
++++ b/src/rounding.js
+@@ -0,0 +1,32 @@
++// Exact integer division of BigInts, rounded half to even.
++export function divRoundHalfEven(numerator, denominator) {
++  if (denominator === 0n) throw new RangeError("Division by zero");
++  if (denominator < 0n) {
++    numerator = -numerator;
++    denominator = -denominator;
++  }
++  const negative = numerator < 0n;
++  const abs = negative ? -numerator : numerator;
++  let q = abs / denominator;
++  const twiceRem = (abs % denominator) * 2n;
++  if (twiceRem > denominator || (twiceRem === denominator && q % 2n === 1n)) q += 1n;
++  return negative ? -q : q;
++}
++
++// Represent a finite number exactly as a BigInt scaled by 10^scale.
++export function toScaledBigInt(value) {
++  if (typeof value !== "number" || !Number.isFinite(value)) {
++    throw new TypeError(`Expected a finite number, got ${value}`);
++  }
++  const [mantissa, expPart] = String(value).toLowerCase().split("e");
++  const exp = expPart === undefined ? 0 : Number(expPart);
++  const negative = mantissa.startsWith("-");
++  const [intPart, fracPart = ""] = mantissa.replace("-", "").split(".");
++  let digits = BigInt(intPart + fracPart);
++  let scale = fracPart.length - exp;
++  if (scale < 0) {
++    digits *= 10n ** BigInt(-scale);
++    scale = 0;
++  }
++  return { value: negative ? -digits : digits, scale };
++}
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..14ac2cb 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,39 @@
++import { toScaledBigInt } from "./rounding.js";
++
+ // Split an invoice total (integer minor units) across cost centers by weight.
++// Largest-remainder method: parts always sum exactly to the total, ties go to the
++// earliest cost center, and negative totals mirror their positive counterpart.
+ export function splitInvoice(totalMinor, weights) {
+-  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (!Number.isSafeInteger(totalMinor)) {
++    throw new TypeError("totalMinor must be an integer number of minor units");
++  }
++  if (!Array.isArray(weights) || weights.length === 0) {
++    throw new RangeError("weights must be a non-empty array");
++  }
++
++  const scaled = weights.map((w) => {
++    const s = toScaledBigInt(w);
++    if (s.value < 0n) throw new RangeError("weights must not be negative");
++    return s;
++  });
++  const maxScale = Math.max(...scaled.map((s) => s.scale));
++  const ints = scaled.map((s) => s.value * 10n ** BigInt(maxScale - s.scale));
++  const weightSum = ints.reduce((sum, w) => sum + w, 0n);
++  if (weightSum <= 0n) throw new RangeError("weights must have a positive sum");
++
++  const negative = totalMinor < 0;
++  const total = BigInt(Math.abs(totalMinor));
++
++  const parts = ints.map((w) => (total * w) / weightSum);
++  const remainders = ints.map((w, i) => ({ i, rem: (total * w) % weightSum }));
++  let leftover = total - parts.reduce((sum, p) => sum + p, 0n);
++
++  remainders.sort((a, b) => (a.rem === b.rem ? a.i - b.i : a.rem > b.rem ? -1 : 1));
++  for (const { i } of remainders) {
++    if (leftover === 0n) break;
++    parts[i] += 1n;
++    leftover -= 1n;
++  }
++
++  return parts.map((p) => (negative && p !== 0n ? -Number(p) : Number(p)));
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..ed020bb 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -33,3 +33,59 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("100 split three ways sums to the total (reported case)", () => {
++  assert.deepEqual(splitInvoice(100, [1, 1, 1]), [34, 33, 33]);
++});
++
++test("split uses largest remainder, ties to earliest index", () => {
++  assert.deepEqual(splitInvoice(100, [1, 2]), [33, 67]);
++  assert.deepEqual(splitInvoice(5, [1, 1, 1, 1]), [2, 1, 1, 1]);
++  assert.deepEqual(splitInvoice(1, [1, 1, 1]), [1, 0, 0]);
++  const parts = splitInvoice(1001, [0.1, 0.2, 0.7]);
++  assert.equal(parts.reduce((a, b) => a + b, 0), 1001);
++});
++
++test("credit notes mirror positive splits", () => {
++  assert.deepEqual(splitInvoice(-100, [1, 1, 1]), [-34, -33, -33]);
++});
++
++test("zero-weight cost centers get 0; no positive weight is an error", () => {
++  assert.deepEqual(splitInvoice(100, [0, 1, 0, 1]), [0, 50, 0, 50]);
++  assert.throws(() => splitInvoice(100, [0, 0]), RangeError);
++  assert.throws(() => splitInvoice(100, []), RangeError);
++});
++
++test("ISO 4217 exponents", () => {
++  assert.equal(toMinor(500, "JPY"), 500);
++  assert.equal(toMinor(500, "CLP"), 500);
++  assert.equal(toMinor(1.234, "KWD"), 1234);
++  assert.equal(formatMinor(1234, "KWD"), "1.234 KWD");
++  assert.equal(formatMinor(500, "JPY"), "500 JPY");
++});
++
++test("toMinor is exact and rounds half to even", () => {
++  assert.equal(toMinor(19.99, "USD"), 1999);
++  assert.equal(toMinor(0.125, "USD"), 12);
++  assert.equal(toMinor(0.135, "USD"), 14);
++});
++
++test("refund counts whole UTC days; cancel day is used", () => {
++  // 30-day period, cancel on day 11 (Apr 11) → 19 unused days.
++  const refund = prorateRefund({
++    price: 30, currency: "USD",
++    periodStart: "2026-04-01", periodEnd: "2026-05-01",
++    cancelAt: "2026-04-11T23:59:00Z",
++  });
++  assert.equal(refund, 1900);
++});
++
++test("refund rounds half to even", () => {
++  // 0.25 USD × 2 unused / 4 days = 12.5 cents → 12
++  const refund = prorateRefund({
++    price: 0.25, currency: "USD",
++    periodStart: "2026-04-01", periodEnd: "2026-04-05",
++    cancelAt: "2026-04-02",
++  });
++  assert.equal(refund, 12);
++});

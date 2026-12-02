@@ -1,0 +1,81 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..603373e 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,12 +1,12 @@
+-// Minor-unit exponents for the currencies we bill in.
++// ISO 4217 minor-unit exponents for the currencies we bill in.
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..1fa8ad5 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,6 +1,19 @@
+ import { toMinor } from "./currency.js";
+ 
+-// Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
++const MS_PER_DAY = 86_400_000;
++const utcDay = (iso) => Math.floor(Date.parse(iso) / MS_PER_DAY);
++
++// Integer division of n / d rounded half to even (d > 0).
++export function divideHalfEven(n, d) {
++  const q = Math.floor(n / d);
++  const twiceRemainder = 2 * (n - q * d);
++  if (twiceRemainder > d) return q + 1;
++  if (twiceRemainder === d) return q % 2 === 0 ? q : q + 1;
++  return q;
++}
++
++// Refund owed when a subscription is cancelled mid-period (docs/BILLING_POLICY.md §2–3).
++// Returns integer minor units.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+   const priceMinor = toMinor(price, currency);
+   const start = Date.parse(periodStart);
+@@ -11,6 +24,7 @@ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelA
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const periodDays = utcDay(periodEnd) - utcDay(periodStart);
++  const unusedDays = Math.max(0, utcDay(periodEnd) - utcDay(cancelAt) - 1);
++  return divideHalfEven(priceMinor * unusedDays, periodDays);
+ }
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..42e45e9 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,18 @@
+-// Split an invoice total (integer minor units) across cost centers by weight.
++// Split an invoice total (integer minor units) across cost centers by weight
++// using the largest-remainder method (docs/BILLING_POLICY.md §4).
+ export function splitInvoice(totalMinor, weights) {
+   const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (!(weightSum > 0) || weights.some((w) => w < 0)) {
++    throw new RangeError("splitInvoice requires non-negative weights with a positive sum");
++  }
++  if (totalMinor < 0) return splitInvoice(-totalMinor, weights).map((x) => (x === 0 ? 0 : -x));
++
++  const exact = weights.map((w) => (totalMinor * w) / weightSum);
++  const parts = exact.map(Math.floor);
++  let leftover = totalMinor - parts.reduce((s, x) => s + x, 0);
++  const order = exact
++    .map((x, i) => ({ i, remainder: x - Math.floor(x) }))
++    .sort((a, b) => b.remainder - a.remainder || a.i - b.i);
++  for (let k = 0; leftover > 0; k++, leftover--) parts[order[k].i] += 1;
++  return parts;
+ }

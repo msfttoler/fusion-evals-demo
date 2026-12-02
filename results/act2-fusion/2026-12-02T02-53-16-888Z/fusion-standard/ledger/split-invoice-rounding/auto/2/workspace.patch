@@ -1,0 +1,98 @@
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..2a71b91 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,51 @@
+ // Split an invoice total (integer minor units) across cost centers by weight.
+ export function splitInvoice(totalMinor, weights) {
+-  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (!Number.isSafeInteger(totalMinor)) {
++    throw new RangeError("Invoice total must be a safe integer in minor units");
++  }
++  if (!Array.isArray(weights)) {
++    throw new RangeError("Weights must be finite non-negative numbers");
++  }
++  for (const weight of weights) {
++    if (!Number.isFinite(weight) || weight < 0) {
++      throw new RangeError("Weights must be finite non-negative numbers");
++    }
++  }
++
++  const decimalWeights = weights.map((weight) => {
++    const [coefficient, exponent = "0"] = weight.toString().split("e");
++    const [integer, fraction = ""] = coefficient.split(".");
++    return {
++      digits: BigInt(integer + fraction),
++      exponent: Number(exponent) - fraction.length,
++    };
++  });
++  const positiveWeights = decimalWeights.filter(({ digits }) => digits > 0n);
++  if (positiveWeights.length === 0) {
++    throw new RangeError("At least one weight must be positive");
++  }
++  const minExponent = positiveWeights.reduce(
++    (min, { exponent }) => Math.min(min, exponent),
++    Infinity,
++  );
++  const integerWeights = decimalWeights.map(({ digits, exponent }) =>
++    digits === 0n ? 0n : digits * 10n ** BigInt(exponent - minExponent),
++  );
++  const weightSum = integerWeights.reduce((sum, weight) => sum + weight, 0n);
++  const total = BigInt(Math.abs(totalMinor));
++  const shares = integerWeights.map((weight, index) => {
++    const numerator = total * weight;
++    return { index, amount: numerator / weightSum, remainder: numerator % weightSum };
++  });
++  const allocated = shares.reduce((sum, share) => sum + share.amount, 0n);
++  const remaining = Number(total - allocated);
++  const ranked = [...shares].sort((a, b) =>
++    a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
++  );
++  for (let i = 0; i < remaining; i++) {
++    ranked[i].amount += 1n;
++  }
++  return shares.map(({ amount }) =>
++    amount === 0n ? 0 : Number(totalMinor < 0 ? -amount : amount),
++  );
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..a176a25 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -33,3 +33,35 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("splits use largest remainders and break ties by index", () => {
++  assert.deepEqual(splitInvoice(100, [1, 1, 1]), [34, 33, 33]);
++  assert.deepEqual(splitInvoice(2, [1, 2, 3]), [0, 1, 1]);
++  assert.deepEqual(splitInvoice(1, [1, 1]), [1, 0]);
++  assert.deepEqual(splitInvoice(2, [0, 1, 1, 1]), [0, 1, 1, 0]);
++});
++
++test("credits mirror positive splits, including zero shares", () => {
++  assert.deepEqual(splitInvoice(-100, [1, 1, 1]), [-34, -33, -33]);
++  assert.deepEqual(splitInvoice(-1, [0, 1, 1]), [0, -1, 0]);
++  assert.deepEqual(splitInvoice(0, [1, 2]), [0, 0]);
++});
++
++test("fractional and large weights are allocated without floating-point errors", () => {
++  assert.deepEqual(splitInvoice(3, [0.1, 0.2]), [1, 2]);
++  assert.deepEqual(splitInvoice(2, [0.1, 0.3]), [1, 1]);
++  assert.deepEqual(splitInvoice(5, [1e-300, 2e-300]), [2, 3]);
++  assert.deepEqual(splitInvoice(3, [1e308, 1e308]), [2, 1]);
++  assert.deepEqual(splitInvoice(Number.MAX_SAFE_INTEGER, [1, 1]), [
++    4503599627370496, 4503599627370495,
++  ]);
++});
++
++test("invalid totals and weights are rejected", () => {
++  for (const weights of [[], [0, 0], [-1, 2], [NaN, 1], [Infinity, 1], [, 1]]) {
++    assert.throws(() => splitInvoice(100, weights), RangeError);
++  }
++  for (const total of [1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
++    assert.throws(() => splitInvoice(total, [1]), RangeError);
++  }
++});

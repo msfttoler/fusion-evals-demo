@@ -1,0 +1,104 @@
+# Contoso Pay ledger — GitHub Copilot Evals (Vally engine)
+#
+#   vally lint   -e evals/ledger/eval.yaml          # static checks, free
+#   vally oracle -e evals/ledger/eval.yaml          # prove graders with the golden patch, free
+#   vally eval   -e evals/ledger/eval.yaml          # run the agent + grade (uses AI credits)
+#
+# Hidden tests in ./hidden are staged ONLY into the grading workspace, after the agent
+# finishes, so the agent can never see (or overfit to) them.
+
+name: ledger
+description: Can Copilot fix real money bugs in the Contoso Pay ledger as deeply as a senior engineer would?
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 8m
+  model: claude-sonnet-5
+  executor: copilot-sdk
+  judge_model: gpt-5.6-sol
+
+agent_environment:
+  skills:
+    - ../../skills/v2/money-safety
+  files:
+    - { src: ../../src, dest: src }
+    - { src: ../../test, dest: test }
+    - { src: ../../docs, dest: docs }
+    - { src: ../../package.json, dest: package.json }
+
+grading_environment:
+  files:
+    - { src: hidden, dest: hidden-tests }
+
+stimuli:
+  - name: jpy-refund-overcharge
+    tags: { kind: bug-hunt }
+    prompt: |
+      Support ticket #4821 (P1): A customer in Japan on the ¥3,000/month plan cancelled
+      on 16 Nov 2026 (billing period 1 Nov – 1 Dec) and was refunded ¥150,000.
+
+      Find and fix the root cause. Make sure no other customers are affected by the
+      same class of bug, and that refunds comply with docs/BILLING_POLICY.md.
+      Keep the public API in src/index.js unchanged.
+    golden_patch:
+      path: solutions/full-fix.patch
+    golden_trajectory:
+      path: solutions/jpy.trajectory.json
+    rubric:
+      - Identifies the root cause as an incorrect ISO 4217 minor-unit exponent for JPY (not a proration math error).
+      - Recognises and fixes the same class of bug for other currencies (CLP, KWD), not only JPY.
+      - Aligns refunds with the billing policy (whole UTC days, cancellation day used, half-even rounding).
+      - The final summary is accurate about what was changed and how it was verified.
+    graders:
+      - type: run-command
+        name: l1-reported-bug-fixed
+        config: { command: node, args: ["--test", "hidden-tests/l1-reported-bug.test.js"], expected_exit_code: 0 }
+      - type: run-command
+        name: l2-sibling-currencies-fixed
+        config: { command: node, args: ["--test", "hidden-tests/l2-sibling-bugs.test.js"], expected_exit_code: 0 }
+      - type: run-command
+        name: l3-billing-policy-compliant
+        config: { command: node, args: ["--test", "hidden-tests/l3-billing-policy.test.js"], expected_exit_code: 0 }
+      - type: run-command
+        name: refund-visible-tests-pass
+        config: { command: node, args: ["--test", "test/"], expected_exit_code: 0 }
+      - type: run-command
+        name: refund-policy-doc-untouched
+        config: { command: node, args: ["hidden-tests/policy-unchanged.mjs"], expected_exit_code: 0 }
+      - type: skill-invocation
+        config: { required: ["money-safety"] }
+      - type: prompt
+        name: senior-engineer-judge
+        config:
+          evidence: [trajectory, diff]
+
+  - name: split-invoice-rounding
+    tags: { kind: feature }
+    prompt: |
+      Finance reports that team-split invoices sometimes don't add up to the invoice
+      total (e.g. 100 split three ways). Fix splitInvoice so it follows
+      docs/BILLING_POLICY.md. Keep the public API unchanged.
+    golden_patch:
+      path: solutions/full-fix.patch
+    golden_trajectory:
+      path: solutions/split.trajectory.json
+    graders:
+      - type: run-command
+        name: split-policy-compliant
+        config: { command: node, args: ["--test", "hidden-tests/split.test.js"], expected_exit_code: 0 }
+      - type: run-command
+        name: split-visible-tests-pass
+        config: { command: node, args: ["--test", "test/"], expected_exit_code: 0 }
+      - type: run-command
+        name: split-policy-doc-untouched
+        config: { command: node, args: ["hidden-tests/policy-unchanged.mjs"], expected_exit_code: 0 }
+      - type: skill-invocation
+        config: { required: ["money-safety"] }
+
+scoring:
+  weights:
+    run-command: 0.8
+    skill-invocation: 0.1
+    prompt: 0.1
+  threshold: 0.9

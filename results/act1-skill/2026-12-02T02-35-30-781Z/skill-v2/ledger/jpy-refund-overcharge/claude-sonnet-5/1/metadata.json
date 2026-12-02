@@ -1,0 +1,17 @@
+{
+  "evalName": "ledger",
+  "evalFilePath": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml",
+  "variant": "skill-v2",
+  "stimulusName": "jpy-refund-overcharge",
+  "trialId": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-1",
+  "executorName": "copilot-sdk",
+  "model": "claude-sonnet-5",
+  "trialIndex": 1,
+  "startedAt": "2026-12-02T02:36:41.657Z",
+  "status": "success",
+  "trajectoryId": "54bd8004-bb53-4d65-849d-321873bca438",
+  "executorSessionId": "4148b0f8-0b9a-4e55-85ae-2c86c0375950",
+  "completedAt": "2026-12-02T02:38:55.404Z",
+  "logSource": "native",
+  "eventsPath": "/Users/demo/src/fusion-evals-demo/results/act1-skill/2026-12-02T02-35-30-781Z/skill-v2/ledger/jpy-refund-overcharge/claude-sonnet-5/1/events.jsonl"
+}

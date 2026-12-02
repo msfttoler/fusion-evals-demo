@@ -1,0 +1,24 @@
+# ACT 1 — Did rewriting the skill actually help?
+#
+#   vally experiment run experiments/skill-v1-vs-v2.experiment.yaml --compare
+#
+# Same eval, same model. The ONLY thing allowed to differ is the skill directory;
+# Vally hard-fails at plan time if anything else drifts between variants.
+
+name: money-safety-skill-v1-vs-v2
+evals:
+  - ../evals/ledger/eval.yaml
+
+vary: [/environment/skills]
+
+baseline: skill-v1
+variants:
+  skill-v1:
+    environment:
+      skills: ["../skills/v1/money-safety"]
+  skill-v2:
+    environment:
+      skills: ["../skills/v2/money-safety"]
+
+overrides:
+  runs: 3

@@ -1,0 +1,176 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..0bcd320 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,12 +1,12 @@
+-// Minor-unit exponents for the currencies we bill in.
++// Minor-unit exponents for the currencies we bill in (ISO 4217).
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+@@ -22,6 +22,15 @@ export function toMinor(amount, currency) {
+   return Math.round(amount * 10 ** exponentFor(currency));
+ }
+ 
++// Round half to even ("banker's rounding"), per billing policy §3.
++export function roundHalfEven(value) {
++  const floor = Math.floor(value);
++  const diff = value - floor;
++  if (diff < 0.5) return floor;
++  if (diff > 0.5) return floor + 1;
++  return floor % 2 === 0 ? floor : floor + 1;
++}
++
+ export function formatMinor(minor, currency) {
+   const exponent = exponentFor(currency);
+   const sign = minor < 0 ? "-" : "";
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..500ca77 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,16 +1,28 @@
+-import { toMinor } from "./currency.js";
++import { toMinor, roundHalfEven } from "./currency.js";
++
++const MS_PER_DAY = 24 * 60 * 60 * 1000;
++
++// Floor a timestamp to the start of its UTC calendar day.
++function utcDay(ms) {
++  return Math.floor(ms / MS_PER_DAY) * MS_PER_DAY;
++}
+ 
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
++// Per billing policy §2: refund = price × unusedDays ÷ periodDays, counted in whole UTC
++// calendar days, with the cancellation day counted as used and periodEnd exclusive.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+   const priceMinor = toMinor(price, currency);
+-  const start = Date.parse(periodStart);
+-  const end = Date.parse(periodEnd);
+-  const cancel = Date.parse(cancelAt);
++  const start = utcDay(Date.parse(periodStart));
++  const end = utcDay(Date.parse(periodEnd));
++  const cancel = utcDay(Date.parse(cancelAt));
+ 
+   if (!(start < end) || cancel < start || cancel > end) {
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const periodDays = (end - start) / MS_PER_DAY;
++  // The cancellation day counts as used, so unused days start the day after it.
++  const unusedDays = Math.max(0, (end - (cancel + MS_PER_DAY)) / MS_PER_DAY);
++
++  return roundHalfEven((priceMinor * unusedDays) / periodDays);
+ }
+diff --git a/src/split.js b/src/split.js
+index 9dfac64..16badfe 100644
+--- a/src/split.js
++++ b/src/split.js
+@@ -1,5 +1,36 @@
+-// Split an invoice total (integer minor units) across cost centers by weight.
++// Split an invoice total (integer minor units) across cost centers by weight,
++// per billing policy §4: largest-remainder method, ties go to the earliest
++// cost center, zero-weight centers receive 0, credit notes split like their
++// positive counterpart negated.
+ export function splitInvoice(totalMinor, weights) {
+   const weightSum = weights.reduce((sum, w) => sum + w, 0);
+-  return weights.map((w) => Math.round((totalMinor * w) / weightSum));
++  if (weightSum <= 0) {
++    throw new Error("splitInvoice requires at least one positive weight");
++  }
++
++  const sign = totalMinor < 0 ? -1 : 1;
++  const absTotal = Math.abs(totalMinor);
++
++  const shares = weights.map((w, index) => {
++    const exact = (absTotal * w) / weightSum;
++    const floor = Math.floor(exact);
++    return { index, floor, remainder: exact - floor };
++  });
++
++  let allocated = shares.reduce((sum, s) => sum + s.floor, 0);
++  let remaining = absTotal - allocated;
++
++  // Distribute leftover units to the largest remainders; ties favor the
++  // earliest (lowest-index) cost center.
++  const order = [...shares].sort((a, b) => {
++    if (b.remainder !== a.remainder) return b.remainder - a.remainder;
++    return a.index - b.index;
++  });
++
++  const result = shares.map((s) => s.floor);
++  for (let i = 0; i < order.length && remaining > 0; i++, remaining--) {
++    result[order[i].index] += 1;
++  }
++
++  return result.map((amount) => sign * amount);
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..f292d92 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -33,3 +33,52 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("JPY has no minor unit", () => {
++  assert.equal(toMinor(3000, "JPY"), 3000);
++  assert.equal(formatMinor(3000, "JPY"), "3000 JPY");
++});
++
++test("CLP has no minor unit", () => {
++  assert.equal(toMinor(500, "CLP"), 500);
++});
++
++test("KWD has three minor-unit digits", () => {
++  assert.equal(toMinor(10, "KWD"), 10000);
++  assert.equal(formatMinor(10000, "KWD"), "10.000 KWD");
++});
++
++test("cancellation refunds only whole days after the cancellation day (ticket #4821)", () => {
++  const refund = prorateRefund({
++    price: 3000,
++    currency: "JPY",
++    periodStart: "2026-11-01",
++    periodEnd: "2026-12-01",
++    cancelAt: "2026-11-16",
++  });
++  // 30-day period, cancellation day counts as used -> 14 unused days.
++  assert.equal(refund, 1400);
++});
++
++test("largest-remainder split sums exactly to the total", () => {
++  const parts = splitInvoice(100, [1, 1, 1]);
++  assert.deepEqual(parts, [34, 33, 33]);
++  assert.equal(parts.reduce((a, b) => a + b, 0), 100);
++});
++
++test("largest-remainder ties go to the earliest cost center", () => {
++  const parts = splitInvoice(10, [1, 1, 1, 1]);
++  assert.deepEqual(parts, [3, 3, 2, 2]);
++});
++
++test("credit notes split like their positive counterpart, negated", () => {
++  assert.deepEqual(splitInvoice(-100, [1, 1, 1]), [-34, -33, -33]);
++});
++
++test("zero-weight cost centers receive 0", () => {
++  assert.deepEqual(splitInvoice(100, [1, 0, 1]), [50, 0, 50]);
++});
++
++test("split with no positive weight is an error", () => {
++  assert.throws(() => splitInvoice(100, [0, 0]));
++});

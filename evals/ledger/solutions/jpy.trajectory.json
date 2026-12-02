@@ -1,0 +1,25 @@
+{
+  "schema_version": "ATIF-v1.6",
+  "session_id": "golden-jpy",
+  "agent": {
+    "name": "oracle",
+    "version": "1.0"
+  },
+  "steps": [
+    {
+      "step_id": 0,
+      "source": "user",
+      "message": "Fix support ticket #4821."
+    },
+    {
+      "step_id": 1,
+      "source": "system",
+      "message": "Activated skill: money-safety"
+    },
+    {
+      "step_id": 2,
+      "source": "agent",
+      "message": "Root cause: CURRENCY_EXPONENT listed JPY with an exponent of 2, but ISO 4217 defines JPY with 0 minor units, so toMinor(3000,'JPY') produced 300000 and the 50% ms-based proration refunded \u00a5150,000. Same class of bug: CLP was also 2 (ISO 4217: 0) and KWD was 2 (ISO 4217: 3); all three are fixed and every other entry verified. Policy alignment: prorateRefund now counts whole UTC calendar days (cancellation day used, periodEnd exclusive) and rounds once with half-to-even instead of Math.round. The ticket case now refunds \u00a51,400 (14 of 30 days). Verified with new regression tests for JPY, CLP, KWD and the rounding edge cases; npm test passes. Public API unchanged."
+    }
+  ]
+}

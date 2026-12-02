@@ -1,0 +1,89 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..60014fe 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -4,9 +4,9 @@ export const CURRENCY_EXPONENT = {
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+@@ -22,6 +22,15 @@ export function toMinor(amount, currency) {
+   return Math.round(amount * 10 ** exponentFor(currency));
+ }
+ 
++// Round half to even ("banker's rounding"), as required by billing policy.
++export function roundHalfEven(value) {
++  const floor = Math.floor(value);
++  const diff = value - floor;
++  if (diff < 0.5) return floor;
++  if (diff > 0.5) return floor + 1;
++  return floor % 2 === 0 ? floor : floor + 1;
++}
++
+ export function formatMinor(minor, currency) {
+   const exponent = exponentFor(currency);
+   const sign = minor < 0 ? "-" : "";
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..24ea45d 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,4 +1,6 @@
+-import { toMinor } from "./currency.js";
++import { roundHalfEven, toMinor } from "./currency.js";
++
++const MS_PER_DAY = 24 * 60 * 60 * 1000;
+ 
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+@@ -11,6 +13,10 @@ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelA
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const periodDays = Math.round((end - start) / MS_PER_DAY);
++  // The day of cancellation counts as used, so unused days start the next day.
++  const usedDays = Math.round((cancel - start) / MS_PER_DAY) + 1;
++  const unusedDays = Math.max(0, periodDays - usedDays);
++
++  return roundHalfEven((priceMinor * unusedDays) / periodDays);
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..1353fc8 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -33,3 +33,26 @@ test("cancellation outside the period is rejected", () => {
+ test("even split", () => {
+   assert.deepEqual(splitInvoice(1000, [1, 1]), [500, 500]);
+ });
++
++test("zero-exponent currencies convert 1:1 (no minor unit inflation)", () => {
++  assert.equal(toMinor(3000, "JPY"), 3000);
++  assert.equal(toMinor(3000, "CLP"), 3000);
++  assert.equal(formatMinor(3000, "JPY"), "3000 JPY");
++});
++
++test("three-decimal currencies convert correctly", () => {
++  assert.equal(toMinor(3, "KWD"), 3000);
++  assert.equal(formatMinor(3000, "KWD"), "3.000 KWD");
++});
++
++test("cancellation day counts as used (ticket #4821 regression)", () => {
++  const refund = prorateRefund({
++    price: 3000,
++    currency: "JPY",
++    periodStart: "2026-11-01",
++    periodEnd: "2026-12-01",
++    cancelAt: "2026-11-16",
++  });
++  // 30-day period; Nov 1-16 used (16 days, incl. cancellation day), 14 unused.
++  assert.equal(refund, 1400);
++});

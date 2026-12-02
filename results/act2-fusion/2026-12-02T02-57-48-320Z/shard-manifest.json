@@ -1,0 +1,48 @@
+{
+  "type": "experiment-shard-manifest",
+  "version": 2,
+  "experiment": {
+    "runId": "5d578c89-ec25-477b-935b-db9b788cba5c",
+    "name": "fusion-effort-levels",
+    "experimentFile": "fusion-tiers.experiment.yaml",
+    "experimentHash": "aecdfebab3ac8601",
+    "vallyVersion": "0.21.0",
+    "baseline": "pinned-sonnet",
+    "variantNames": [
+      "pinned-sonnet",
+      "fusion-standard",
+      "fusion-high",
+      "fusion-max"
+    ],
+    "vary": [
+      "/defaults/model",
+      "/defaults/executor"
+    ],
+    "planDigest": "58b2bc55852258cb"
+  },
+  "shard": {
+    "index": 1,
+    "total": 1,
+    "strategy": {
+      "name": "none",
+      "specifier": "none"
+    },
+    "selectedShardKeys": [
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-2"
+    ],
+    "completedShardKeys": [
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::fusion-max::auto::split-invoice-rounding::trial-2"
+    ],
+    "status": "complete"
+  }
+}

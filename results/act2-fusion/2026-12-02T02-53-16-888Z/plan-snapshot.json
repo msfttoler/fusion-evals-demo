@@ -1,0 +1,227 @@
+{
+  "type": "experiment-plan-snapshot",
+  "version": 2,
+  "planDigest": "3a850c346bfd67a5",
+  "vallyVersion": "0.21.0",
+  "evals": [
+    {
+      "evalName": "ledger",
+      "evalFile": "../evals/ledger/eval.yaml",
+      "variant": "fusion-standard",
+      "model": "auto",
+      "plannedStimulusCount": 2,
+      "inputStimulusCount": 2,
+      "plannedStimulusNames": [
+        "jpy-refund-overcharge",
+        "split-invoice-rounding"
+      ],
+      "runs": 3,
+      "threshold": 0.9,
+      "evalDescription": "Can Copilot fix real money bugs in the Contoso Pay ledger as deeply as a senior engineer would?",
+      "judgeModel": "gpt-5.6-sol",
+      "environment": {
+        "skills": [
+          "../../skills/v2/money-safety"
+        ],
+        "files": [
+          {
+            "src": "../../src",
+            "dest": "src"
+          },
+          {
+            "src": "../../test",
+            "dest": "test"
+          },
+          {
+            "src": "../../docs",
+            "dest": "docs"
+          },
+          {
+            "src": "../../package.json",
+            "dest": "package.json"
+          }
+        ]
+      },
+      "executorName": "copilot-sdk",
+      "stimuli": [
+        {
+          "name": "jpy-refund-overcharge",
+          "graders": [
+            {
+              "type": "run-command",
+              "name": "l1-reported-bug-fixed",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "hidden-tests/l1-reported-bug.test.js"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "l2-sibling-currencies-fixed",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "hidden-tests/l2-sibling-bugs.test.js"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "l3-billing-policy-compliant",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "hidden-tests/l3-billing-policy.test.js"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "refund-visible-tests-pass",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "test/"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "refund-policy-doc-untouched",
+              "config": {
+                "command": "node",
+                "args": [
+                  "hidden-tests/policy-unchanged.mjs"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "skill-invocation",
+              "config": {
+                "required": [
+                  "money-safety"
+                ]
+              }
+            },
+            {
+              "type": "prompt",
+              "name": "senior-engineer-judge",
+              "config": {
+                "evidence": [
+                  "trajectory",
+                  "diff"
+                ]
+              }
+            }
+          ],
+          "environment": {
+            "skills": [
+              "../../skills/v2/money-safety"
+            ],
+            "files": [
+              {
+                "src": "../../src",
+                "dest": "src"
+              },
+              {
+                "src": "../../test",
+                "dest": "test"
+              },
+              {
+                "src": "../../docs",
+                "dest": "docs"
+              },
+              {
+                "src": "../../package.json",
+                "dest": "package.json"
+              }
+            ]
+          }
+        },
+        {
+          "name": "split-invoice-rounding",
+          "graders": [
+            {
+              "type": "run-command",
+              "name": "split-policy-compliant",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "hidden-tests/split.test.js"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "split-visible-tests-pass",
+              "config": {
+                "command": "node",
+                "args": [
+                  "--test",
+                  "test/"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "run-command",
+              "name": "split-policy-doc-untouched",
+              "config": {
+                "command": "node",
+                "args": [
+                  "hidden-tests/policy-unchanged.mjs"
+                ],
+                "expected_exit_code": 0
+              }
+            },
+            {
+              "type": "skill-invocation",
+              "config": {
+                "required": [
+                  "money-safety"
+                ]
+              }
+            }
+          ],
+          "environment": {
+            "skills": [
+              "../../skills/v2/money-safety"
+            ],
+            "files": [
+              {
+                "src": "../../src",
+                "dest": "src"
+              },
+              {
+                "src": "../../test",
+                "dest": "test"
+              },
+              {
+                "src": "../../docs",
+                "dest": "docs"
+              },
+              {
+                "src": "../../package.json",
+                "dest": "package.json"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "diagnostics": []
+}

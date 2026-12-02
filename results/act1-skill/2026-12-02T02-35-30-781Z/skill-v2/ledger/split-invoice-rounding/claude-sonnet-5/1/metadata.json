@@ -1,0 +1,17 @@
+{
+  "evalName": "ledger",
+  "evalFilePath": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml",
+  "variant": "skill-v2",
+  "stimulusName": "split-invoice-rounding",
+  "trialId": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-1",
+  "executorName": "copilot-sdk",
+  "model": "claude-sonnet-5",
+  "trialIndex": 1,
+  "startedAt": "2026-12-02T02:37:44.971Z",
+  "status": "success",
+  "trajectoryId": "c2880c0e-129b-4df3-859b-6da2a2cac501",
+  "executorSessionId": "08ed00aa-b01f-4c57-a912-c443a7498228",
+  "completedAt": "2026-12-02T02:39:56.513Z",
+  "logSource": "native",
+  "eventsPath": "/Users/demo/src/fusion-evals-demo/results/act1-skill/2026-12-02T02-35-30-781Z/skill-v2/ledger/split-invoice-rounding/claude-sonnet-5/1/events.jsonl"
+}

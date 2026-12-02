@@ -1,0 +1,104 @@
+diff --git a/src/currency.js b/src/currency.js
+index c10d5a9..03e3309 100644
+--- a/src/currency.js
++++ b/src/currency.js
+@@ -1,12 +1,12 @@
+-// Minor-unit exponents for the currencies we bill in.
++// Minor-unit exponents for the currencies we bill in (ISO 4217 exponents).
+ export const CURRENCY_EXPONENT = {
+   USD: 2,
+   EUR: 2,
+   GBP: 2,
+   CAD: 2,
+-  JPY: 2,
+-  CLP: 2,
+-  KWD: 2,
++  JPY: 0,
++  CLP: 0,
++  KWD: 3,
+ };
+ 
+ export function exponentFor(currency) {
+diff --git a/src/proration.js b/src/proration.js
+index cf4ec79..2882dea 100644
+--- a/src/proration.js
++++ b/src/proration.js
+@@ -1,6 +1,21 @@
+ import { toMinor } from "./currency.js";
+ 
++const MS_PER_DAY = 24 * 60 * 60 * 1000;
++
++// Round a non-negative rational numerator/denominator to the nearest integer,
++// half to even ("banker's rounding"), using exact integer arithmetic.
++function divideRoundHalfToEven(numerator, denominator) {
++  const quotient = Math.floor(numerator / denominator);
++  const remainder = numerator - quotient * denominator;
++  const twiceRemainder = 2 * remainder;
++  if (twiceRemainder < denominator) return quotient;
++  if (twiceRemainder > denominator) return quotient + 1;
++  return quotient % 2 === 0 ? quotient : quotient + 1;
++}
++
+ // Refund owed when a subscription is cancelled mid-period. Returns integer minor units.
++// Per billing policy: refund = price × unusedDays ÷ periodDays, where days are UTC
++// calendar days, the cancellation day counts as used, and periodEnd is exclusive.
+ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelAt }) {
+   const priceMinor = toMinor(price, currency);
+   const start = Date.parse(periodStart);
+@@ -11,6 +26,10 @@ export function prorateRefund({ price, currency, periodStart, periodEnd, cancelA
+     throw new RangeError("cancelAt must fall inside the billing period");
+   }
+ 
+-  const unusedRatio = (end - cancel) / (end - start);
+-  return Math.round(priceMinor * unusedRatio);
++  const periodDays = Math.round((end - start) / MS_PER_DAY);
++  const cancelDayIndex = Math.floor((cancel - start) / MS_PER_DAY);
++  const usedDays = Math.min(periodDays, cancelDayIndex + 1);
++  const unusedDays = periodDays - usedDays;
++
++  return divideRoundHalfToEven(priceMinor * unusedDays, periodDays);
+ }
+diff --git a/test/ledger.test.js b/test/ledger.test.js
+index caf0dda..46ddd0c 100644
+--- a/test/ledger.test.js
++++ b/test/ledger.test.js
+@@ -18,6 +18,39 @@ test("no refund when cancelling at period end", () => {
+   assert.equal(refund, 0);
+ });
+ 
++test("JPY is a zero-decimal currency", () => {
++  assert.equal(toMinor(3000, "JPY"), 3000);
++  assert.equal(formatMinor(3000, "JPY"), "3000 JPY");
++});
++
++test("KWD is a three-decimal currency", () => {
++  assert.equal(toMinor(3, "KWD"), 3000);
++});
++
++test("refund counts the cancellation day as used (ticket #4821)", () => {
++  // ¥3,000/month plan, Nov 1 - Dec 1 (30-day) period, cancelled Nov 16.
++  // Unused days = Nov 17-30 inclusive = 14 of 30 days -> 3000 * 14/30 = 1400.
++  const refund = prorateRefund({
++    price: 3000,
++    currency: "JPY",
++    periodStart: "2026-11-01",
++    periodEnd: "2026-12-01",
++    cancelAt: "2026-11-16",
++  });
++  assert.equal(refund, 1400);
++});
++
++test("full refund when cancelling on the first day of the period", () => {
++  const refund = prorateRefund({
++    price: 30,
++    currency: "USD",
++    periodStart: "2026-04-01",
++    periodEnd: "2026-05-01",
++    cancelAt: "2026-04-01",
++  });
++  assert.equal(refund, 2900);
++});
++
+ test("cancellation outside the period is rejected", () => {
+   assert.throws(() =>
+     prorateRefund({

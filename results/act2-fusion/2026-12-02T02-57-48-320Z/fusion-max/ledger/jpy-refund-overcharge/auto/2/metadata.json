@@ -1,0 +1,17 @@
+{
+  "evalName": "ledger",
+  "evalFilePath": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml",
+  "variant": "fusion-max",
+  "stimulusName": "jpy-refund-overcharge",
+  "trialId": "/Users/demo/src/fusion-evals-demo/evals/ledger/eval.yaml::fusion-max::auto::jpy-refund-overcharge::trial-2",
+  "executorName": "copilot-sdk",
+  "model": "auto",
+  "trialIndex": 2,
+  "startedAt": "2026-12-02T03:00:30.938Z",
+  "status": "success",
+  "trajectoryId": "6d7f4ecf-b4b8-4645-aeef-1b39647a6953",
+  "executorSessionId": "c2dadb91-a898-4d72-9952-c7b95908d435",
+  "completedAt": "2026-12-02T03:03:33.192Z",
+  "logSource": "native",
+  "eventsPath": "/Users/demo/src/fusion-evals-demo/results/act2-fusion/2026-12-02T02-57-48-320Z/fusion-max/ledger/jpy-refund-overcharge/auto/2/events.jsonl"
+}

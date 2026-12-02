@@ -1,0 +1,25 @@
+{
+  "schema_version": "ATIF-v1.6",
+  "session_id": "golden-split",
+  "agent": {
+    "name": "oracle",
+    "version": "1.0"
+  },
+  "steps": [
+    {
+      "step_id": 0,
+      "source": "user",
+      "message": "Fix splitInvoice."
+    },
+    {
+      "step_id": 1,
+      "source": "system",
+      "message": "Activated skill: money-safety"
+    },
+    {
+      "step_id": 2,
+      "source": "agent",
+      "message": "splitInvoice rounded each share independently, so 100 split three ways produced 33+33+33=99. It now uses the largest-remainder method with ties to the earliest cost center, mirrors credit notes, gives zero-weight centers 0 and rejects splits with no positive weight. Regression tests added; npm test passes."
+    }
+  ]
+}

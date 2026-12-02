@@ -1,0 +1,13 @@
+{
+  "name": "contoso-pay-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Demo codebase for GitHub Copilot Evals + Copilot Fusion",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@microsoft/vally-cli": "0.21.0"
+  }
+}

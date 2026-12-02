@@ -1,0 +1,57 @@
+{
+  "type": "experiment-shard-manifest",
+  "version": 2,
+  "experiment": {
+    "runId": "45d14424-a82d-4d73-abc6-00b5b2a8dec2",
+    "name": "money-safety-skill-v1-vs-v2",
+    "experimentFile": "skill-v1-vs-v2.experiment.yaml",
+    "experimentHash": "ee05f1881c1f243a",
+    "vallyVersion": "0.21.0",
+    "baseline": "skill-v1",
+    "variantNames": [
+      "skill-v1",
+      "skill-v2"
+    ],
+    "vary": [
+      "/environment/skills"
+    ],
+    "planDigest": "556305069b259d3a"
+  },
+  "shard": {
+    "index": 1,
+    "total": 1,
+    "strategy": {
+      "name": "none",
+      "specifier": "none"
+    },
+    "selectedShardKeys": [
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-2",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-2"
+    ],
+    "completedShardKeys": [
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::skill-v1::claude-sonnet-5::split-invoice-rounding::trial-2",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-0",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-1",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::jpy-refund-overcharge::trial-2",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-0",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-1",
+      "../evals/ledger/eval.yaml::skill-v2::claude-sonnet-5::split-invoice-rounding::trial-2"
+    ],
+    "status": "complete"
+  }
+}
